@@ -61,3 +61,67 @@ def test_custom_incident_without_claims_asks_for_clarification(client):
 
 def test_invalid_incident_rejected(client):
     assert client.post("/incidents", json={"incident_id": "x"}).status_code == 422
+
+
+# ---------------------------------------------------------------- review, summary, CORS
+def pending_id(client):
+    rows = client.get("/escalations", params={"status": "PENDING", "current_only": "true"}).json()
+    return rows[0]["id"]
+
+
+def test_review_flow_over_http(client):
+    client.post("/scenarios/industrial/run")
+    eid = pending_id(client)
+    r = client.post(f"/escalations/{eid}/review",
+                    json={"outcome": "APPROVED", "reviewer": " S. Kumar ", "note": "ok"})
+    assert r.status_code == 201
+    body = r.json()
+    assert body["outcome"] == "APPROVED" and body["reviewer"] == "S. Kumar"
+    assert body["action_executed"] is False
+    assert client.get("/escalations", params={"status": "PENDING"}).json() == []
+    detail = client.get(f"/escalations/{eid}").json()
+    assert detail["status"] == "APPROVED" and len(detail["reviews"]) == 1
+    assert client.get("/reviews").json()[0]["incident_id"] == "ind-001"
+
+
+@pytest.mark.parametrize("body", [
+    {"outcome": "MAYBE", "reviewer": "x"},
+    {"outcome": "APPROVED", "reviewer": "   "},
+    {"outcome": "APPROVED"},
+    {"outcome": "APPROVED", "reviewer": "x", "note": "n" * 1001},
+])
+def test_invalid_review_is_rejected(client, body):
+    client.post("/scenarios/industrial/run")
+    assert client.post(f"/escalations/{pending_id(client)}/review", json=body).status_code == 422
+    assert client.get("/reviews").json() == []
+
+
+def test_review_unknown_and_stale_escalations(client):
+    ok = {"outcome": "APPROVED", "reviewer": "x"}
+    assert client.post("/escalations/999/review", json=ok).status_code == 404
+    assert client.get("/escalations/999").status_code == 404
+    client.post("/scenarios/industrial/run")
+    old = pending_id(client)
+    client.post("/scenarios/industrial/run")
+    assert client.post(f"/escalations/{old}/review", json=ok).status_code == 409
+    assert client.post(f"/escalations/{pending_id(client)}/review", json=ok).status_code == 201
+
+
+def test_escalation_filters_validated(client):
+    assert client.get("/escalations", params={"status": "BOGUS"}).status_code == 422
+
+
+def test_summary_endpoint(client):
+    client.post("/scenarios/industrial/run")
+    client.post("/scenarios/routine/run")
+    s = client.get("/summary").json()
+    assert s["total_runs"] == 2 and s["by_decision"]["ANSWER"] == 1
+    assert s["escalations"]["PENDING"] == 1
+
+
+def test_cors_allows_dashboard_origin_only(client):
+    ask = {"Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type"}
+    good = client.options("/escalations/1/review", headers={**ask, "Origin": "http://localhost:5173"})
+    assert good.headers.get("access-control-allow-origin") == "http://localhost:5173"
+    bad = client.options("/escalations/1/review", headers={**ask, "Origin": "http://evil.example"})
+    assert "access-control-allow-origin" not in bad.headers

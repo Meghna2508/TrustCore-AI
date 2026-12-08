@@ -29,6 +29,7 @@ class RunResult(BaseModel):
     destination: str
     next_step: str
     engine_error: Optional[str] = None
+    proposed_action: Optional[str] = None
 
 
 class Orchestrator:
@@ -73,7 +74,8 @@ class Orchestrator:
         result = RunResult(
             incident_id=incident.incident_id, claims=claims, verification=report,
             confidence=confidence, risk=risk, decision=decision,
-            destination=where.destination, next_step=where.next_step, engine_error=error)
+            destination=where.destination, next_step=where.next_step, engine_error=error,
+            proposed_action=incident.proposed_action.description)
         if self.audit is not None:
             self.audit.record(result)
         return result

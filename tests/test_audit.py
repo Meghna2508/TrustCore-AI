@@ -88,3 +88,83 @@ def test_persists_across_reopen(tmp_path):
 def test_unknown_ids_return_none(audit):
     assert audit.get(999) is None and audit.latest("nope") is None
     assert audit.history("nope") == []
+
+
+# ---------------------------------------------------------------- human review
+from backend.database import EscalationNotFound, StaleEscalation  # noqa: E402
+
+
+def first_escalation(audit):
+    return audit.escalations()[0]
+
+
+def test_escalation_starts_pending_and_carries_proposed_action(audit):
+    run("industrial", audit)
+    e = first_escalation(audit)
+    assert e["status"] == "PENDING" and e["superseded"] is False
+    assert e["proposed_action"] == "Emergency shutdown of furnace line 2"
+
+
+def test_review_changes_status_and_latest_review_wins(audit):
+    run("industrial", audit)
+    eid = first_escalation(audit)["id"]
+    audit.record_review(eid, "APPROVED", "S. Kumar", "confirmed on site")
+    assert audit.get_escalation(eid)["status"] == "APPROVED"
+    audit.record_review(eid, "REJECTED", "A. Rao")
+    assert audit.get_escalation(eid)["status"] == "REJECTED"
+    assert [r["outcome"] for r in audit.reviews(eid)] == ["REJECTED", "APPROVED"]
+    assert audit.escalations(status="PENDING") == []
+
+
+def test_review_input_validation(audit):
+    run("industrial", audit)
+    eid = first_escalation(audit)["id"]
+    with pytest.raises(EscalationNotFound):
+        audit.record_review(999, "APPROVED", "x")
+    with pytest.raises(ValueError):
+        audit.record_review(eid, "MAYBE", "x")
+    with pytest.raises(ValueError):
+        audit.record_review(eid, "APPROVED", "   ")
+    assert audit.reviews() == []
+
+
+def test_superseded_escalation_cannot_be_reviewed(audit):
+    run("industrial", audit)
+    run("industrial", audit)  # re-run: the first escalation is now stale
+    newest, oldest = audit.escalations()
+    assert oldest["superseded"] is True and newest["superseded"] is False
+    with pytest.raises(StaleEscalation):
+        audit.record_review(oldest["id"], "APPROVED", "S. Kumar")
+    audit.record_review(newest["id"], "APPROVED", "S. Kumar")
+    assert [e["id"] for e in audit.escalations(current_only=True)] == [newest["id"]]
+
+
+def test_reviews_are_append_only(audit):
+    run("industrial", audit)
+    audit.record_review(first_escalation(audit)["id"], "APPROVED", "S. Kumar")
+    for sql in ("UPDATE reviews SET outcome = 'REJECTED'", "DELETE FROM reviews"):
+        with pytest.raises(sqlite3.DatabaseError, match="append-only"):
+            audit._conn.execute(sql)
+
+
+def test_summary_counts(audit):
+    run("industrial", audit)
+    run("routine", audit, engine=Crashing())  # fail-safe escalation...
+    run("routine", audit)                     # ...then ANSWER: changed + first one stale
+    run("cyber", audit)
+    s = audit.summary()
+    assert s["total_runs"] == 4 and s["incidents"] == 3 and s["changed_decisions"] == 1
+    assert s["by_decision"]["HUMAN_ESCALATION"] == 2 and s["by_decision"]["ANSWER"] == 1
+    assert s["by_decision"]["VERIFY"] == 1 and s["by_decision"]["REASSESS"] == 0
+    assert s["by_risk"]["CRITICAL"] == 1 and s["by_risk"]["MEDIUM"] == 1
+    assert s["escalations"] == {"PENDING": 1, "APPROVED": 0, "REJECTED": 0}
+    audit.record_review(audit.escalations(current_only=True)[0]["id"], "APPROVED", "S. Kumar")
+    assert audit.summary()["escalations"] == {"PENDING": 0, "APPROVED": 1, "REJECTED": 0}
+
+
+def test_summary_on_empty_log_has_all_keys_at_zero(audit):
+    s = audit.summary()
+    assert s["total_runs"] == 0 and s["last_run_at"] is None
+    assert set(s["by_decision"]) == {"ANSWER", "VERIFY", "CLARIFY", "SPECIALIST_REVIEW",
+                                     "HUMAN_ESCALATION", "REASSESS"}
+    assert set(s["by_risk"]) == {"LOW", "MEDIUM", "HIGH", "CRITICAL"}

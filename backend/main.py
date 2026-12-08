@@ -4,15 +4,35 @@ Run:  python -m uvicorn backend.main:create_app --factory --reload
 Docs: http://127.0.0.1:8000/docs
 """
 import os
-from typing import Optional
+from typing import Literal, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field, field_validator
 
 from agents.orchestrator import Orchestrator, RunResult
 from agents.reasoning_agent import SimulatedReasoningAgent
 from agents.scenarios import SCENARIOS, Incident
 from agents.engine_factory import get_engine
-from backend.database import AuditLog
+from backend.database import AuditLog, EscalationNotFound, StaleEscalation
+
+DEFAULT_CORS_ORIGINS = ("http://localhost:3000,http://127.0.0.1:3000,"
+                        "http://localhost:5173,http://127.0.0.1:5173")
+
+
+class ReviewRequest(BaseModel):
+    """A human's decision on an escalation. Reviewer is self-declared (no auth yet)."""
+    outcome: Literal["APPROVED", "REJECTED"]
+    reviewer: str = Field(max_length=100)
+    note: str = Field(default="", max_length=1000)
+
+    @field_validator("reviewer")
+    @classmethod
+    def _reviewer_not_blank(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("reviewer must not be blank")
+        return v
 
 
 def create_app(orchestrator: Optional[Orchestrator] = None,
@@ -23,6 +43,10 @@ def create_app(orchestrator: Optional[Orchestrator] = None,
         SimulatedReasoningAgent(), get_engine(), audit=audit)
 
     app = FastAPI(title="TrustCore AI - Orchestration & Decision Control")
+    origins = [o.strip() for o in os.getenv("TRUSTCORE_CORS_ORIGINS", DEFAULT_CORS_ORIGINS).split(",")
+               if o.strip()]
+    app.add_middleware(CORSMiddleware, allow_origins=origins,
+                       allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
 
     @app.get("/health")
     def health():
@@ -63,7 +87,36 @@ def create_app(orchestrator: Optional[Orchestrator] = None,
         return rows
 
     @app.get("/escalations")
-    def escalations(limit: int = 50):
-        return audit.escalations(max(1, min(limit, 200)))
+    def escalations(limit: int = 50,
+                    status: Optional[str] = Query(None, pattern="^(PENDING|APPROVED|REJECTED)$"),
+                    current_only: bool = False):
+        """The human queue. Use status=PENDING&current_only=true for items awaiting review."""
+        return audit.escalations(max(1, min(limit, 200)), status=status, current_only=current_only)
+
+    @app.get("/escalations/{escalation_id}")
+    def escalation(escalation_id: int):
+        row = audit.get_escalation(escalation_id)
+        if row is None:
+            raise HTTPException(404, "Escalation not found")
+        return {**row, "reviews": audit.reviews(escalation_id)}
+
+    @app.post("/escalations/{escalation_id}/review", status_code=201)
+    def review_escalation(escalation_id: int, body: ReviewRequest):
+        """Record a human approve/reject. Nothing is executed by this system."""
+        try:
+            review = audit.record_review(escalation_id, body.outcome, body.reviewer, body.note)
+        except EscalationNotFound:
+            raise HTTPException(404, "Escalation not found")
+        except StaleEscalation as exc:
+            raise HTTPException(409, str(exc))
+        return {**review, "action_executed": False}
+
+    @app.get("/reviews")
+    def reviews(limit: int = 50):
+        return audit.reviews(limit=max(1, min(limit, 200)))
+
+    @app.get("/summary")
+    def summary():
+        return audit.summary()
 
     return app

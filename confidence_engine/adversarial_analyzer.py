@@ -4,6 +4,12 @@ This module looks only at text supplied in ``ConfidenceRequest`` and at
 verification-quality fields.  It uses transparent phrase lists; it is not a
 trained classifier and it does not fabricate external evidence.
 
+Only genuine adversarial indicators -- instruction override, prompt extraction,
+and manipulation or authority/urgency language -- are reported as findings.
+Contradictions and critically low source reliability are verification-derived
+signals: they contribute to severity (and therefore trust status) but are not
+adversarial findings.
+
 Adversarial findings are reported through ``ConfidenceAssessment``.  The
 internal severity is used only to select a trust status.  It is deliberately
 not subtracted from the confidence score, because the approved formula permits
@@ -146,18 +152,14 @@ class AdversarialAnalyzer:
         for group_name in triggered_groups:
             severity += _PATTERN_GROUPS[group_name][0]
 
+        # Contradictions and critically low source reliability are
+        # verification-derived signals.  They raise severity (and can therefore
+        # affect trust status) but must never be reported as adversarial
+        # findings.
         if request.verification.contradictions:
-            findings.append(
-                "Verification report lists "
-                f"{len(request.verification.contradictions)} contradiction(s)."
-            )
             severity += _CONTRADICTION_SEVERITY
 
         if source_reliability < _LOW_SOURCE_THRESHOLD:
-            findings.append(
-                "Verification report supplies critically low source reliability "
-                f"({source_reliability:.2f})."
-            )
             severity += _LOW_SOURCE_SEVERITY
 
         severity = round(min(1.0, max(0.0, severity)), 6)

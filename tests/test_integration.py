@@ -11,18 +11,13 @@ from agents.reasoning_agent import SimulatedReasoningAgent  # noqa: E402
 from agents.scenarios import SCENARIOS  # noqa: E402
 from shared.schemas import ConfidenceAssessment, DecisionType as D  # noqa: E402
 
-# Known mismatch: the engine reports verification-derived signals (contradictions,
-# very low source reliability) in adversarial_findings, which we escalate on.
-OPEN_CONTRACT_ISSUE = pytest.mark.xfail(
-    reason="engine puts non-adversarial findings in adversarial_findings", strict=False)
-
 CASES = [
     pytest.param("industrial", id="industrial"),
     pytest.param("cyber", id="cyber"),
     pytest.param("outage", id="outage"),
     pytest.param("routine", id="routine"),
-    pytest.param("contradictory", id="contradictory", marks=OPEN_CONTRACT_ISSUE),
-    pytest.param("no_evidence", id="no_evidence", marks=OPEN_CONTRACT_ISSUE),
+    pytest.param("contradictory", id="contradictory"),
+    pytest.param("no_evidence", id="no_evidence"),
 ]
 
 

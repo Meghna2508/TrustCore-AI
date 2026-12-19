@@ -134,3 +134,4 @@ export function DayBars({ days }) {
     </svg>
   )
 }
+//fix

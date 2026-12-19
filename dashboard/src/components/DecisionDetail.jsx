@@ -2,7 +2,7 @@ import React from 'react'
 import { api } from '../api.js'
 import { DECISION_CLASS, RISK_CLASS, TRUST_CLASS, parseFinding, score, timeAgo } from '../format.js'
 import { useLoad } from '../hooks.js'
-import { Radar } from './Charts.jsx'
+import { Radar } from './charts.jsx'
 import { Card, Chip, State } from './ui.jsx'
 
 const List = ({ items, empty }) =>

@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { api } from '../api.js'
 import { DECISION_CLASS, DECISION_COLOR, RISK_CLASS, pct, score, timeAgo } from '../format.js'
 import { useLoad } from '../hooks.js'
-import { Donut } from './Charts.jsx'
+import { Donut } from './charts.jsx'
 import { Card, Chip, State } from './ui.jsx'
 
 const Kpi = ({ label, value, sub, href, tone = '' }) => {

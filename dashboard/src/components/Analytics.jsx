@@ -2,7 +2,7 @@ import React from 'react'
 import { api } from '../api.js'
 import { DECISION_COLOR, RISK_COLOR, TRUST_COLOR } from '../format.js'
 import { useLoad } from '../hooks.js'
-import { DayBars, HBars, Histogram, LineChart } from './Charts.jsx'
+import { DayBars, HBars, Histogram, LineChart } from './charts.jsx'
 import { Card, State } from './ui.jsx'
 
 const rowsOf = (obj, colors, labels = {}) =>

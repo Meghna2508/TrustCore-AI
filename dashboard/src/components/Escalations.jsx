@@ -69,7 +69,7 @@ export default function Escalations() {
                 <tbody>
                   {pending.map((e) => (
                     <React.Fragment key={e.id}>
-                      <tr>
+                      <tr className="crit">
                         <td><b>{e.incident_id}</b></td>
                         <td>{e.proposed_action || <span className="mut">Not recorded</span>}</td>
                         <td><Chip cls={RISK_CLASS[e.risk_level]}>{e.risk_level}</Chip></td>

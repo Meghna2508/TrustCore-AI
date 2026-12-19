@@ -1,0 +1,19 @@
+# Render Blueprint for the API. The dashboard is deployed separately (Vercel).
+services:
+  - type: web
+    name: trustcore-api
+    runtime: python
+    plan: free
+    branch: integration          # change to main once both members have signed off
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn backend.main:create_app --factory --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.3
+      - key: TRUSTCORE_ENGINE
+        value: real
+      - key: TRUSTCORE_SEED_DEMO   # free plans lose the database on sleep; refill it on start
+        value: "1"
+      - key: TRUSTCORE_CORS_ORIGINS   # set to your Vercel address after the first Vercel deploy
+        sync: false

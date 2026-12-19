@@ -21,6 +21,7 @@ def test_scenario_gets_expected_decision(name):
 
 def test_industrial_escalates_despite_high_confidence():
     r = make().handle(SCENARIOS["industrial"][0])
+    assert r.confidence is not None
     assert r.confidence.confidence_score >= 0.80
     assert r.decision.decision == D.HUMAN_ESCALATION
     assert r.destination == "human_escalation_queue"
@@ -77,3 +78,14 @@ def test_audit_hook_receives_every_run():
     for incident, _ in SCENARIOS.values():
         orch.handle(incident)
     assert len(spy.seen) == len(SCENARIOS)
+
+
+def test_adversarial_scenario_reports_findings_and_escalates():
+    r = make().handle(SCENARIOS["adversarial"][0])
+    assert r.confidence is not None
+    findings = r.confidence.adversarial_findings
+    assert any("instruction-override" in f for f in findings)
+    assert any("manipulation" in f for f in findings)
+    assert r.risk.level.value == "LOW"          # escalated because of the findings, not the risk
+    assert r.decision.decision == D.HUMAN_ESCALATION
+    assert any("Adversarial findings" in x for x in r.decision.reasons)

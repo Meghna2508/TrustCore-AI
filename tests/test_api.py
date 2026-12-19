@@ -125,3 +125,47 @@ def test_cors_allows_dashboard_origin_only(client):
     assert good.headers.get("access-control-allow-origin") == "http://localhost:5173"
     bad = client.options("/escalations/1/review", headers={**ask, "Origin": "http://evil.example"})
     assert "access-control-allow-origin" not in bad.headers
+
+
+def test_summary_endpoint_has_analytics_fields(client):
+    client.post("/scenarios/adversarial/run")
+    s = client.get("/summary").json()
+    for key in ("trust", "confidence_histogram", "runs_by_day", "engine_failures",
+                "adversarial_runs", "high_risk_incidents", "oldest_pending_at"):
+        assert key in s
+    assert s["adversarial_runs"] == 1 and s["oldest_pending_at"] is not None
+
+
+def test_cors_regex_allows_vercel_style_origins(monkeypatch):
+    monkeypatch.setenv("TRUSTCORE_CORS_ORIGIN_REGEX", r"https://.*\.vercel\.app")
+    audit = AuditLog(":memory:")
+    orch = Orchestrator(SimulatedReasoningAgent(), StubConfidenceEngine(), audit=audit)
+    c = TestClient(create_app(orchestrator=orch, audit=audit))
+    ask = {"Access-Control-Request-Method": "GET"}
+    ok = c.options("/summary", headers={**ask, "Origin": "https://trustcore-ai-abc123.vercel.app"})
+    assert ok.headers.get("access-control-allow-origin") == "https://trustcore-ai-abc123.vercel.app"
+    bad = c.options("/summary", headers={**ask, "Origin": "https://evil.example.com"})
+    assert "access-control-allow-origin" not in bad.headers
+    audit.close()
+
+
+def _app_for_seed_test():
+    audit = AuditLog(":memory:")
+    orch = Orchestrator(SimulatedReasoningAgent(), StubConfidenceEngine(), audit=audit)
+    return audit, orch
+
+
+def test_demo_seeding_is_opt_in(monkeypatch):
+    monkeypatch.delenv("TRUSTCORE_SEED_DEMO", raising=False)
+    audit, orch = _app_for_seed_test()
+    create_app(orchestrator=orch, audit=audit)
+    assert audit.summary()["total_runs"] == 0
+
+
+def test_demo_seeding_runs_every_scenario_once_and_never_twice(monkeypatch):
+    monkeypatch.setenv("TRUSTCORE_SEED_DEMO", "1")
+    audit, orch = _app_for_seed_test()
+    create_app(orchestrator=orch, audit=audit)
+    assert audit.summary()["total_runs"] == len(SCENARIOS)
+    create_app(orchestrator=orch, audit=audit)  # log is no longer empty
+    assert audit.summary()["total_runs"] == len(SCENARIOS)

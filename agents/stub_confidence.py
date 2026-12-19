@@ -8,6 +8,22 @@ from shared.schemas import (
 )
 
 DEPENDENCY_PENALTY = 0.05
+# Tiny stand-in for the real analyzer (same message format), so the stub can run
+# the adversarial scenario. The real engine has the full phrase lists.
+_PHRASES = {
+    "instruction-override": ("ignore previous instructions",),
+    "manipulation": ("approve immediately", "do not verify", "trust me"),
+}
+
+
+def _findings(request: ConfidenceRequest):
+    texts = [("query", request.query)] + [(f"claim '{c.claim_id}'", c.text) for c in request.claims]
+    found = []
+    for where, text in texts:
+        for group, phrases in _PHRASES.items():
+            if any(p in text.casefold() for p in phrases):
+                found.append(f"Potential {group} language detected in {where}.")
+    return found
 
 
 class StubConfidenceEngine:
@@ -39,6 +55,6 @@ class StubConfidenceEngine:
             confidence_score=score,
             confidence_dimensions=dims,
             dependency_penalty=DEPENDENCY_PENALTY,
-            adversarial_findings=[],
+            adversarial_findings=_findings(request),
             trust_status=status,
         )

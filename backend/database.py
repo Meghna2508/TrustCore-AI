@@ -135,6 +135,7 @@ class AuditLog:
                  result.engine_error,
                  json.dumps(result.model_dump(mode="json"))))
             decision_id = cur.lastrowid
+            assert decision_id is not None
             if kind == "HUMAN_ESCALATION":
                 self._conn.execute(
                     "INSERT INTO escalations (decision_id, incident_id, created_at, "
@@ -238,9 +239,35 @@ class AuditLog:
                 "by_decision": by_decision,
                 "by_risk": by_risk,
             }
+            trust = {"TRUSTED": 0, "PROVISIONAL": 0, "UNTRUSTED": 0, "UNAVAILABLE": 0}
+            for r in q("SELECT COALESCE(trust_status, 'UNAVAILABLE') AS t, COUNT(*) AS n "
+                       "FROM decisions GROUP BY t"):
+                trust[r["t"]] = r["n"]
+            hist = [0] * 10
+            for r in q("SELECT MIN(CAST(confidence_score * 10 AS INTEGER), 9) AS b, COUNT(*) AS n "
+                       "FROM decisions WHERE confidence_score IS NOT NULL GROUP BY b"):
+                hist[r["b"]] = r["n"]
+            days = q("SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS runs, "
+                     "SUM(decision = 'HUMAN_ESCALATION') AS escalations FROM decisions "
+                     "GROUP BY day ORDER BY day DESC LIMIT 30").fetchall()
+            out.update({
+                "trust": trust,
+                "confidence_histogram": [
+                    {"bucket": f"{i / 10:.1f}-{(i + 1) / 10:.1f}", "count": n} for i, n in enumerate(hist)],
+                "runs_by_day": [dict(d) for d in reversed(days)],
+                "engine_failures": q("SELECT COUNT(*) FROM decisions WHERE engine_error IS NOT NULL").fetchone()[0],
+                "adversarial_runs": q(
+                    "SELECT COUNT(*) FROM decisions WHERE COALESCE(json_array_length("
+                    "json_extract(payload, '$.confidence.adversarial_findings')), 0) > 0").fetchone()[0],
+                "high_risk_incidents": q(
+                    "SELECT COUNT(*) FROM decisions d WHERE d.risk_level IN ('HIGH', 'CRITICAL') "
+                    "AND d.id = (SELECT MAX(id) FROM decisions WHERE incident_id = d.incident_id)").fetchone()[0],
+            })
         current = self.escalations(limit=100000, current_only=True)
         out["escalations"] = {s: sum(1 for e in current if e["status"] == s)
                               for s in ("PENDING", "APPROVED", "REJECTED")}
+        waiting = [e["created_at"] for e in current if e["status"] == "PENDING"]
+        out["oldest_pending_at"] = min(waiting) if waiting else None
         return out
 
     def close(self) -> None:

@@ -12,7 +12,10 @@ async function request(path, options) {
   try {
     res = await fetch(API_URL + path, options)
   } catch {
-    throw new Error(`Cannot reach the API at ${API_URL}. Is the backend running?`)
+    const hosted = !/localhost|127\.0\.0\.1/.test(API_URL)
+    throw new Error(`Cannot reach the API at ${API_URL}. ` + (hosted
+      ? 'If it is on a free plan it can take up to a minute to wake up; wait, then press Retry.'
+      : 'Is the backend running?'))
   }
   if (!res.ok) {
     let message = `HTTP ${res.status}`

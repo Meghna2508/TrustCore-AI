@@ -18,7 +18,7 @@ export default function Decisions() {
                 <thead><tr><th>#</th><th>Incident</th><th>Decision</th><th>Risk</th><th>Confidence</th><th>Trust</th><th>Rev.</th><th>When</th></tr></thead>
                 <tbody>
                   {rows.map((d) => (
-                    <tr key={d.id}>
+                    <tr key={d.id} className={d.decision === 'HUMAN_ESCALATION' ? 'crit' : ''}>
                       <td><a href={`#/decisions/${d.id}`}>{d.id}</a></td>
                       <td><b>{d.incident_id}</b></td>
                       <td><Chip cls={DECISION_CLASS[d.decision]}>{d.decision}</Chip>{d.changed && <span className="badge">changed</span>}</td>

@@ -42,10 +42,17 @@ def create_app(orchestrator: Optional[Orchestrator] = None,
     orch = orchestrator or Orchestrator(
         SimulatedReasoningAgent(), get_engine(), audit=audit)
 
+    if os.getenv("TRUSTCORE_SEED_DEMO") == "1" and not audit.recent(1):
+        # Hosted demos on free plans lose their database when they sleep. This runs every
+        # built-in (simulated) scenario once through the real pipeline so the log is never empty.
+        for incident, _ in SCENARIOS.values():
+            orch.handle(incident)
+
     app = FastAPI(title="TrustCore AI - Orchestration & Decision Control")
     origins = [o.strip() for o in os.getenv("TRUSTCORE_CORS_ORIGINS", DEFAULT_CORS_ORIGINS).split(",")
                if o.strip()]
-    app.add_middleware(CORSMiddleware, allow_origins=origins,
+    regex = os.getenv("TRUSTCORE_CORS_ORIGIN_REGEX") or None  # e.g. https://.*\\.vercel\\.app
+    app.add_middleware(CORSMiddleware, allow_origins=origins, allow_origin_regex=regex,
                        allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
 
     @app.get("/health")

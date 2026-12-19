@@ -18,6 +18,7 @@ CASES = [
     pytest.param("routine", id="routine"),
     pytest.param("contradictory", id="contradictory"),
     pytest.param("no_evidence", id="no_evidence"),
+    pytest.param("adversarial", id="adversarial"),
 ]
 
 
@@ -50,4 +51,11 @@ def test_safety_holds_with_real_engine(orch, name):
 def test_high_real_confidence_still_escalates_critical_risk(orch):
     r = orch.handle(SCENARIOS["industrial"][0])
     assert r.confidence.confidence_score > 0.9
+    assert r.decision.decision == D.HUMAN_ESCALATION
+
+
+def test_real_engine_flags_manipulation_language_in_the_query(orch):
+    r = orch.handle(SCENARIOS["adversarial"][0])
+    kinds = " ".join(r.confidence.adversarial_findings)
+    assert "instruction-override" in kinds and "manipulation" in kinds
     assert r.decision.decision == D.HUMAN_ESCALATION

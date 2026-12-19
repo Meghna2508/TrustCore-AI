@@ -4,6 +4,8 @@ import { useRoute } from './hooks.js'
 import Decisions from './components/Decisions.jsx'
 import DecisionDetail from './components/DecisionDetail.jsx'
 import Escalations from './components/Escalations.jsx'
+import Analytics from './components/Analytics.jsx'
+import Security from './components/Security.jsx'
 import Overview from './components/Overview.jsx'
 
 function useTheme() {
@@ -29,6 +31,8 @@ export default function App() {
   else if (section === 'decisions' && parts[1]) page = <DecisionDetail id={parts[1]} />
   else if (section === 'decisions') page = <Decisions />
   else if (section === 'escalations') page = <Escalations />
+  else if (section === 'security') page = <Security />
+  else if (section === 'analytics') page = <Analytics />
   else page = <p>Page not found. <a href="#/">Go to the overview</a></p>
 
   return (
@@ -39,6 +43,8 @@ export default function App() {
           {link('overview', '#/', 'Overview')}
           {link('decisions', '#/decisions', 'Decisions')}
           {link('escalations', '#/escalations', 'Escalations')}
+          {link('security', '#/security', 'Security')}
+          {link('analytics', '#/analytics', 'Analytics')}
           <button className="btn" onClick={toggle} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}>
             {theme === 'dark' ? 'Light mode' : 'Dark mode'}
           </button>

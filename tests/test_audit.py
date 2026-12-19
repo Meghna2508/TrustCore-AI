@@ -81,7 +81,8 @@ def test_persists_across_reopen(tmp_path):
     run("industrial", first)
     first.close()
     second = AuditLog(path)
-    assert second.latest("ind-001")["decision"] == "HUMAN_ESCALATION"
+    latest = second.latest("ind-001")
+    assert latest is not None and latest["decision"] == "HUMAN_ESCALATION"
     second.close()
 
 
@@ -168,3 +169,35 @@ def test_summary_on_empty_log_has_all_keys_at_zero(audit):
     assert set(s["by_decision"]) == {"ANSWER", "VERIFY", "CLARIFY", "SPECIALIST_REVIEW",
                                      "HUMAN_ESCALATION", "REASSESS"}
     assert set(s["by_risk"]) == {"LOW", "MEDIUM", "HIGH", "CRITICAL"}
+
+
+# ---------------------------------------------------------------- analytics in /summary
+def test_summary_analytics_fields(audit):
+    run("industrial", audit)
+    run("routine", audit)
+    run("cyber", audit)
+    run("adversarial", audit)
+    run("routine", audit, engine=Crashing())
+    s = audit.summary()
+    assert sum(s["trust"].values()) == 5 and s["trust"]["UNAVAILABLE"] == 1
+    assert sum(b["count"] for b in s["confidence_histogram"]) == 4  # the crashed run has no score
+    assert len(s["confidence_histogram"]) == 10
+    assert s["adversarial_runs"] == 1 and s["engine_failures"] == 1
+    assert s["high_risk_incidents"] == 1  # only industrial; rtn-001's latest run is the fail-safe (LOW)
+    assert len(s["runs_by_day"]) == 1 and s["runs_by_day"][0]["runs"] == 5
+    assert s["runs_by_day"][0]["escalations"] == 3  # industrial, adversarial, fail-safe
+    assert s["oldest_pending_at"] is not None
+
+
+def test_summary_analytics_on_empty_log(audit):
+    s = audit.summary()
+    assert s["trust"] == {"TRUSTED": 0, "PROVISIONAL": 0, "UNTRUSTED": 0, "UNAVAILABLE": 0}
+    assert [b["count"] for b in s["confidence_histogram"]] == [0] * 10
+    assert s["runs_by_day"] == [] and s["oldest_pending_at"] is None
+    assert s["engine_failures"] == s["adversarial_runs"] == s["high_risk_incidents"] == 0
+
+
+def test_perfect_score_lands_in_last_histogram_bucket(audit):
+    run("routine", audit)
+    s = audit.summary()
+    assert s["confidence_histogram"][-1]["bucket"] == "0.9-1.0"
